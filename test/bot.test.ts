@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
-import type { FplEvent } from "../src/fpl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { config } from "../src/config";
+import { findBlanksAndDoubles, loadBlanksAndDoubles } from "../src/fixtures";
+import type { Env } from "../src/env";
+import type { Fixture, FplEvent, FplTeam } from "../src/fpl";
 import { messageToText, renderReminder, renderResults } from "../src/messages";
 import { rankBy, toManagerResult, type GameweekResults, type ManagerResult } from "../src/results";
-import { awaitingResults, dueReminder, isEventFinal } from "../src/scheduler";
+import { awaitingResults, dueReminder, isEventFinal, runTick } from "../src/scheduler";
 
 const HOUR = 3_600_000;
 const deadline = Date.parse("2026-12-12T13:30:00Z");
@@ -150,5 +153,130 @@ describe("messages", () => {
     const msg = renderReminder(events[1]!, { key: "4h", hoursBefore: 4, emoji: "🚨", callToAction: "Go!" }, "123");
     expect(msg.content).toBe("<@&123> 🚨 **Gameweek 15** deadline is in 4 hours: <t:1797082200:F> (<t:1797082200:R>). Go!");
     expect(msg.allowed_mentions.roles).toEqual(["123"]);
+  });
+});
+
+describe("blank and double gameweeks", () => {
+  const teams: FplTeam[] = [
+    { id: 1, name: "Arsenal", short_name: "ARS" },
+    { id: 2, name: "Chelsea", short_name: "CHE" },
+    { id: 3, name: "Spurs", short_name: "TOT" },
+    { id: 4, name: "Man City", short_name: "MCI" },
+  ];
+  const fx = (team_h: number, team_a: number, event: number | null = 15): Fixture => ({ event, team_h, team_a });
+  const normal = [fx(1, 2), fx(3, 4)];
+  const blank = [fx(1, 2), fx(3, 4, null)]; // Spurs v Man City postponed
+  const double = [fx(1, 2), fx(3, 4), fx(2, 1)];
+  const mixed = [fx(1, 3), fx(2, 3), fx(1, 2), fx(4, 3, 16)]; // Man City v Spurs moved to GW16
+  const reminder24h = config.reminders[0]!;
+  const reminder4h = config.reminders[1]!;
+  const todaysReminder =
+    "<@&123> ⏰ **Gameweek 15** deadline is in 24 hours: <t:1797082200:F> (<t:1797082200:R>). Get your transfers in!";
+  const render = (fixtures: Fixture[]) =>
+    renderReminder(events[1]!, reminder24h, "123", { blanksAndDoubles: findBlanksAndDoubles(fixtures, teams, 15) })
+      .content;
+
+  it("finds nothing in a normal gameweek, so the reminder is unchanged", () => {
+    expect(findBlanksAndDoubles(normal, teams, 15)).toBeUndefined();
+    expect(render(normal)).toBe(todaysReminder);
+    expect(renderReminder(events[1]!, reminder24h, "123").content).toBe(todaysReminder);
+  });
+
+  it("lists teams that don't play", () => {
+    expect(findBlanksAndDoubles(blank, teams, 15)).toEqual({ doubles: [], blanks: ["Man City", "Spurs"] });
+    expect(render(blank)).toBe(
+      `${todaysReminder}\n🚫 Blank gameweek: Man City and Spurs don't play. Free Hit time?`,
+    );
+  });
+
+  it("lists teams that play twice", () => {
+    expect(findBlanksAndDoubles(double, teams, 15)).toEqual({ doubles: ["Arsenal", "Chelsea"], blanks: [] });
+    expect(render(double)).toBe(
+      `${todaysReminder}\n📅 Double gameweek: Arsenal and Chelsea play twice. Bench Boost or Triple Captain?`,
+    );
+  });
+
+  it("shows both when a gameweek has blanks and doubles", () => {
+    expect(render(mixed)).toBe(
+      `${todaysReminder}\n` +
+        "📅 Double gameweek: Arsenal, Chelsea and Spurs play twice. Bench Boost or Triple Captain?\n" +
+        "🚫 Blank gameweek: Man City don't play. Free Hit time?",
+    );
+  });
+
+  it("says nothing when FPL lists no fixtures", () => {
+    expect(findBlanksAndDoubles([], teams, 15)).toBeUndefined();
+  });
+
+  it("only fetches fixtures for the 24h reminder, and survives FPL errors", async () => {
+    const fetchFn = vi.fn(async () => ({ doubles: ["Arsenal"], blanks: [] }));
+    expect(await loadBlanksAndDoubles(events[1]!, reminder4h, teams, fetchFn)).toBeUndefined();
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(await loadBlanksAndDoubles(events[1]!, reminder24h, teams, fetchFn)).toEqual({
+      doubles: ["Arsenal"],
+      blanks: [],
+    });
+    expect(fetchFn).toHaveBeenCalledWith(15, teams);
+
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = vi.fn(async () => {
+      throw new Error("FPL is down");
+    });
+    expect(await loadBlanksAndDoubles(events[1]!, reminder24h, teams, failing)).toBeUndefined();
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  describe("runTick", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+    // In-memory KV and a fake FPL API; DRY_RUN logs the post instead of calling Discord.
+    function setup(fixtures: () => Fixture[]) {
+      const kv = new Map<string, string>();
+      const env = {
+        STATE: {
+          get: async (k: string, type?: string) => {
+            const v = kv.get(k);
+            return v === undefined ? null : type === "json" ? JSON.parse(v) : v;
+          },
+          put: async (k: string, v: string) => void kv.set(k, v),
+        },
+        DISCORD_ROLE_ID: "123",
+        DRY_RUN: "true",
+      } as unknown as Env;
+      const urls: string[] = [];
+      vi.stubGlobal("fetch", async (url: string) => {
+        urls.push(url);
+        const body = url.includes("/bootstrap-static/") ? { events, teams } : fixtures();
+        return new Response(JSON.stringify(body));
+      });
+      const logs: string[] = [];
+      vi.spyOn(console, "log").mockImplementation((msg: string) => void logs.push(msg));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      return { env, urls, logs };
+    }
+    const fixtureCalls = (urls: string[]) => urls.filter((u) => u.includes("/fixtures/")).length;
+
+    it("fetches fixtures only when the 24h reminder is due, and adds the note", async () => {
+      const { env, urls, logs } = setup(() => double);
+      await runTick(env, deadline - 30 * HOUR);
+      expect(fixtureCalls(urls)).toBe(0);
+      await runTick(env, deadline - 3 * HOUR); // 4h reminder
+      expect(fixtureCalls(urls)).toBe(0);
+      await runTick(env, deadline - 23 * HOUR);
+      expect(urls.at(-1)).toMatch(/\/fixtures\/\?event=15$/);
+      expect(logs.join("\n")).toContain("📅 Double gameweek: Arsenal and Chelsea play twice.");
+    });
+
+    it("still sends the reminder when the fixtures request fails", async () => {
+      const { env, logs } = setup(() => {
+        throw new Error("boom");
+      });
+      await runTick(env, deadline - 23 * HOUR);
+      expect(logs.join("\n")).toContain(`[dry run] would post:\n${todaysReminder}`);
+      expect(logs.join("\n")).not.toContain("gameweek:");
+    });
   });
 });

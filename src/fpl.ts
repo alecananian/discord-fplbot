@@ -2,8 +2,9 @@
 
 const BASE = "https://fantasy.premierleague.com/api";
 
-async function get<T>(path: string): Promise<T> {
+async function get<T>(path: string, { timeoutMs }: { timeoutMs?: number } = {}): Promise<T> {
   const res = await fetch(BASE + path, {
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     headers: {
       // FPL rejects some requests without a browser-ish User-Agent.
       "User-Agent": "Mozilla/5.0 (compatible; fplbot/1.0)",
@@ -27,17 +28,42 @@ export interface FplEvent {
   average_entry_score: number;
 }
 
-/** The gameweek list from bootstrap-static (a ~2 MB payload, so callers cache it). */
-export async function getEvents(): Promise<FplEvent[]> {
-  const data = await get<{ events: FplEvent[] }>("/bootstrap-static/");
-  return data.events.map((e) => ({
-    id: e.id,
-    name: e.name,
-    deadline_time: e.deadline_time,
-    finished: e.finished,
-    data_checked: e.data_checked,
-    average_entry_score: e.average_entry_score,
-  }));
+export interface FplTeam {
+  id: number;
+  name: string;
+  short_name: string;
+}
+
+/**
+ * The gameweek list and Premier League teams from bootstrap-static, trimmed to the fields the
+ * bot uses (the full payload is ~2 MB, so callers cache this).
+ */
+export async function getBootstrap(): Promise<{ events: FplEvent[]; teams: FplTeam[] }> {
+  const data = await get<{ events: FplEvent[]; teams: FplTeam[] }>("/bootstrap-static/");
+  return {
+    events: data.events.map((e) => ({
+      id: e.id,
+      name: e.name,
+      deadline_time: e.deadline_time,
+      finished: e.finished,
+      data_checked: e.data_checked,
+      average_entry_score: e.average_entry_score,
+    })),
+    teams: data.teams.map((t) => ({ id: t.id, name: t.name, short_name: t.short_name })),
+  };
+}
+
+export interface Fixture {
+  /** Gameweek id, or null while the match is postponed or unscheduled. */
+  event: number | null;
+  team_h: number;
+  team_a: number;
+}
+
+/** One gameweek's fixtures (a few KB). */
+export async function getFixtures(gw: number): Promise<Fixture[]> {
+  const data = await get<Fixture[]>(`/fixtures/?event=${gw}`, { timeoutMs: 5_000 });
+  return data.map(({ event, team_h, team_a }) => ({ event, team_h, team_a }));
 }
 
 export interface EventStatus {

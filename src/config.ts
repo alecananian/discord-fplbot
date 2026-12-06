@@ -16,6 +16,18 @@ export const config = {
     { key: "4h", hoursBefore: 4, emoji: "🚨", callToAction: "Last call for transfers!" },
   ] satisfies ReminderConfig[],
 
+  /** A note on deadline reminders when teams play twice (double) or not at all (blank). */
+  blanksAndDoubles: {
+    enabled: true,
+    /** Which reminders (by key) get the note. Each one costs a small FPL fixtures request. */
+    reminderKeys: ["24h"] as readonly string[],
+    doubleEmoji: "📅",
+    blankEmoji: "🚫",
+    /** Chip nudge after the list of teams. Set to "" to leave it out. */
+    doubleHint: "Bench Boost or Triple Captain?",
+    blankHint: "Free Hit time?",
+  },
+
   results: {
     /** Left-edge colour of the results card (Premier League purple). */
     accentColor: 0x37003c,

@@ -2,7 +2,7 @@
 
 A Discord bot for our Fantasy Premier League mini-league, running on Cloudflare Workers.
 
-- **24h and 4h before each transfer deadline**, it pings `@FPL` with the deadline and a live countdown.
+- **24h and 4h before each transfer deadline**, it pings `@FPL` with the deadline and a live countdown. If the gameweek is a blank or double, the 24h reminder also lists which teams don't play or play twice, as a nudge to think about chips.
 - **When a gameweek's points are final** (bonus added, FPL's `data_checked` set), it posts the results: averages, the top 3, standings with movement, chips played, the biggest bench waste and the lowest score.
 
 The bot runs on a 5-minute cron and posts through Discord's REST API, so it needs no server or gateway connection. KV remembers what has already been posted.
@@ -15,6 +15,7 @@ The bot runs on a 5-minute cron and posts through Discord's REST API, so it need
 | `src/scheduler.ts` | The cron tick: works out what's due and records what was sent |
 | `src/messages.ts` | Builds the Discord messages |
 | `src/results.ts` | Gets the league's gameweek numbers from FPL |
+| `src/fixtures.ts` | Spots blank and double gameweeks for the 24h reminder |
 | `scripts/preview.ts` | Prints (or sends) a message using live data |
 | `scripts/identify.ts` | One-time Discord gateway handshake, plus an invite link |
 
@@ -43,6 +44,7 @@ npm test                                   # unit tests
 npm run preview -- results 13              # print GW13's results card from live data
 npm run preview -- results 13 --send       # post it to DISCORD_CHANNEL_ID
 npm run preview -- reminder 4h --send      # post a reminder (no ping unless you add --ping)
+npm run preview -- reminder 24h 26         # print GW26's 24h reminder, with any blank/double note
 ```
 
 For a full cron run locally, set `DRY_RUN=true` in `.dev.vars`, run `npm run dev`, then open `http://localhost:8787/__scheduled`.
