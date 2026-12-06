@@ -4,6 +4,7 @@ import { CHIP_NAMES, config, type ReminderConfig } from "./config";
 import { IS_COMPONENTS_V2, type Component, type DiscordMessage } from "./discord";
 import type { BlanksAndDoubles } from "./fixtures";
 import type { FplEvent } from "./fpl";
+import { ordinal, seasonHighlights, type Highlight } from "./records";
 import { rankBy, type GameweekResults } from "./results";
 import type { GameweekReveal, ManagerReveal } from "./reveal";
 
@@ -112,6 +113,12 @@ export function renderResults(results: GameweekResults): DiscordMessage {
     );
   }
 
+  // Streaks and records from the season so far
+  if (config.records.enabled && results.season) {
+    const lines = seasonHighlights(results.season, results.gw).map(renderHighlight);
+    if (lines.length) sections.push(`### 📊 Streaks and records\n${lines.join("\n")}`);
+  }
+
   const components: Component[] = [{ type: 10, content: "## ℹ️ Gameweek finished!" }];
   for (const content of sections) {
     components.push({ type: 14, divider: true, spacing: 1 }, { type: 10, content });
@@ -122,6 +129,36 @@ export function renderResults(results: GameweekResults): DiscordMessage {
     components: [{ type: 17, accent_color: config.results.accentColor, components }],
     allowed_mentions: { parse: [] },
   };
+}
+
+export function renderHighlight(h: Highlight): string {
+  const team = escapeMarkdown;
+  switch (h.kind) {
+    case "leagueHigh":
+      return h.equalled
+        ? `🚀 ${joinNames(h.teams.map(team))} equalled the league record of *${h.points}* in a gameweek.`
+        : `🚀 New league record! ${joinNames(h.teams.map(team))} scored *${h.points}*, the most in a gameweek this season (old record ${h.previous}).`;
+    case "leagueLow":
+      return h.equalled
+        ? `🪦 ${joinNames(h.teams.map(team))} equalled the season low of *${h.points}*.`
+        : `🪦 New season low. ${joinNames(h.teams.map(team))} managed just *${h.points}*, the worst gameweek this season (old low ${h.previous}).`;
+    case "leader": {
+      const inAll = h.weeksOnTop > h.streak && h.weeksOnTop >= config.records.minWeeksOnTop;
+      return h.streak >= config.records.minStreak
+        ? `👑 ${team(h.team)}: ${ordinal(h.streak)} week in a row on top${inAll ? ` (${h.weeksOnTop} weeks in 1st this season)` : ""}.`
+        : `👑 ${team(h.team)} is back on top, their ${ordinal(h.weeksOnTop)} week in 1st this season.`;
+    }
+    case "lastPlace":
+      return `💩 ${team(h.team)}: ${ordinal(h.streak)} week running in last place.`;
+    case "topScorer":
+      return `🔥 ${team(h.team)}: top gameweek scorer ${h.streak} weeks running.`;
+    case "lowestScorer":
+      return `🧊 ${team(h.team)}: lowest gameweek score ${h.streak} weeks running.`;
+    case "personalBest":
+      return `⭐ Best gameweek of the season for ${joinNames(h.teams.map((t) => `${team(t.team)} (${t.points})`))}.`;
+    case "personalWorst":
+      return `📉 Worst gameweek of the season for ${joinNames(h.teams.map((t) => `${team(t.team)} (${t.points})`))}.`;
+  }
 }
 
 function joinNames(names: string[]): string {
