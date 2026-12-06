@@ -1,0 +1,27 @@
+{
+  "name": "fplbot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p . && tsc -p scripts",
+    "test": "vitest run",
+    "preview": "tsx scripts/preview.ts",
+    "identify": "tsx scripts/identify.ts",
+    "secrets": "wrangler secret bulk .dev.vars"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261201.1": true
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fplbot",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "observability": { "enabled": true },
+  // Every 5 minutes. Reminders go out within 5 minutes of their target time.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "kv_namespaces": [
+    // Created with `npx wrangler kv namespace create STATE`; paste the id here.
+    { "binding": "STATE", "id": "a2b4775db1484c1c8db180029f48d2a7" }
+  ]
+}

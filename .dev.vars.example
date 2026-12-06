@@ -1,0 +1,10 @@
+# Copy to .dev.vars and fill in. `npm run secrets` uploads every value here to Cloudflare.
+
+# Discord developer portal → your app → Bot → Reset Token
+DISCORD_BOT_TOKEN=
+# Right-click the channel → Copy Channel ID (needs Developer Mode on in Discord settings)
+DISCORD_CHANNEL_ID=
+# Server Settings → Roles → right-click @FPL → Copy Role ID
+DISCORD_ROLE_ID=
+# The number in your league's URL: fantasy.premierleague.com/leagues/<ID>/standings/c
+FPL_LEAGUE_ID=
