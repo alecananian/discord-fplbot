@@ -10,6 +10,15 @@ export interface ReminderConfig {
   callToAction: string;
 }
 
+/** The scheduling knobs of `config.reveal`. */
+export interface RevealConfig {
+  enabled: boolean;
+  /** Wait this long after the deadline before the first try; FPL takes 30-60 minutes to update. */
+  delayMinutes: number;
+  /** Stop trying this long after the deadline. Also stops a fresh deploy posting an old reveal. */
+  giveUpAfterHours: number;
+}
+
 export const config = {
   reminders: [
     { key: "24h", hoursBefore: 24, emoji: "⏰", callToAction: "Get your transfers in!" },
@@ -34,6 +43,18 @@ export const config = {
     lastPlaceTitle: "Lantern beige",
     showChips: true,
     showBenchPoints: true,
+  },
+
+  /** The post shortly after each deadline showing everyone's captain, chip and transfers. */
+  reveal: {
+    enabled: true,
+    delayMinutes: 30,
+    giveUpAfterHours: 12,
+    /** Left-edge colour of the reveal card (FPL green). */
+    accentColor: 0x00ff87,
+    /** "{gw}" becomes the gameweek name, e.g. "Gameweek 15". */
+    title: "🔓 {gw}: the teams are in",
+    showViceCaptain: true,
   },
 
   /** How long the cached FPL gameweek schedule is trusted before re-fetching. */

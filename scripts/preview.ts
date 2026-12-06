@@ -4,6 +4,8 @@
 //   npm run preview -- results 13         a specific gameweek
 //   npm run preview -- reminder 24h       the next deadline's 24h reminder
 //   npm run preview -- reminder 24h 26    GW26's 24h reminder, e.g. to see a blank/double note
+//   npm run preview -- reveal             the latest deadline's captains, chips and transfers
+//   npm run preview -- reveal 14          a specific gameweek's reveal
 //
 // Add --send to post it to DISCORD_CHANNEL_ID. Reminders sent from here don't ping @FPL
 // unless you also pass --ping.
@@ -12,9 +14,10 @@ import { existsSync } from "node:fs";
 import { config } from "../src/config";
 import { sendMessage, type DiscordMessage } from "../src/discord";
 import { getBootstrap } from "../src/fpl";
-import { messageToText, renderReminder, renderResults } from "../src/messages";
+import { messageToText, renderReminder, renderResults, renderReveal } from "../src/messages";
 import { fetchGameweekResults } from "../src/results";
 import { loadBlanksAndDoubles } from "../src/fixtures";
+import { fetchGameweekReveal } from "../src/reveal";
 
 if (existsSync(".dev.vars")) process.loadEnvFile(".dev.vars");
 
@@ -54,7 +57,17 @@ async function build(): Promise<DiscordMessage> {
     });
   }
 
-  throw new Error("Usage: npm run preview -- <results [gw] | reminder [24h|4h] [gw]> [--send] [--ping] [--json]");
+  if (kind === "reveal") {
+    const event = arg
+      ? events.find((e) => e.id === Number(arg))
+      : events.findLast((e) => Date.parse(e.deadline_time) <= Date.now());
+    if (!event) throw new Error(`No gameweek ${arg ?? "has passed its deadline yet"}`);
+    const reveal = await fetchGameweekReveal(requireEnv("FPL_LEAGUE_ID"), event);
+    if (!reveal) throw new Error(`FPL hasn't published ${event.name}'s teams yet (or is still updating)`);
+    return renderReveal(reveal);
+  }
+
+  throw new Error("Usage: npm run preview -- <results [gw] | reminder [24h|4h] [gw] | reveal [gw]> [--send] [--ping] [--json]");
 }
 
 const message = await build();

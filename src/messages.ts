@@ -5,6 +5,7 @@ import { IS_COMPONENTS_V2, type Component, type DiscordMessage } from "./discord
 import type { BlanksAndDoubles } from "./fixtures";
 import type { FplEvent } from "./fpl";
 import { rankBy, type GameweekResults } from "./results";
+import type { GameweekReveal, ManagerReveal } from "./reveal";
 
 /** Escapes characters Discord treats as markdown, so team names render literally. */
 export function escapeMarkdown(text: string): string {
@@ -141,4 +142,91 @@ export function messageToText(message: DiscordMessage): string {
   };
   walk(message.components ?? []);
   return parts.join("\n");
+}
+
+export function renderReveal(reveal: GameweekReveal): DiscordMessage {
+  const { managers } = reveal;
+  const team = (m: ManagerReveal) => `**${escapeMarkdown(m.teamName)}**`;
+  const player = escapeMarkdown;
+  const blocks = [`## ${config.reveal.title.replace("{gw}", reveal.eventName)}`];
+
+  const summary = [captainHeadline(managers), ...differentialLines(managers), transferTrends(managers)]
+    .filter(Boolean)
+    .join("\n");
+  if (summary) blocks.push(summary);
+
+  for (const m of managers) {
+    const lines = [team(m)];
+    let captain = `©️ ${player(m.captain)}`;
+    if (config.reveal.showViceCaptain) captain += ` (VC ${player(m.viceCaptain)})`;
+    lines.push(captain);
+    if (m.chip) lines.push(`🃏 ${CHIP_NAMES[m.chip] ?? m.chip}`);
+    if (m.transfersIn.length) {
+      const hit = m.hitCost > 0 ? ` (-${m.hitCost})` : "";
+      lines.push(`🔁 ${m.transfersOut.map(player).join(", ")} ➜ ${m.transfersIn.map(player).join(", ")}${hit}`);
+    } else {
+      lines.push("🔁 No transfers");
+    }
+    blocks.push(lines.join("\n"));
+  }
+
+  const components: Component[] = [{ type: 10, content: blocks[0]! }];
+  for (const content of blocks.slice(1)) {
+    components.push({ type: 14, divider: true, spacing: 1 }, { type: 10, content });
+  }
+  return {
+    flags: IS_COMPONENTS_V2,
+    components: [{ type: 17, accent_color: config.reveal.accentColor, components }],
+    allowed_mentions: { parse: [] },
+  };
+}
+
+/** Captains grouped by player, most popular first (ties keep league order). */
+function captainGroups(managers: ManagerReveal[]): { captain: string; managers: ManagerReveal[] }[] {
+  const groups = new Map<string, ManagerReveal[]>();
+  for (const m of managers) groups.set(m.captain, [...(groups.get(m.captain) ?? []), m]);
+  return [...groups].map(([captain, ms]) => ({ captain, managers: ms })).sort((a, b) => b.managers.length - a.managers.length);
+}
+
+function captainHeadline(managers: ManagerReveal[]): string {
+  const groups = captainGroups(managers);
+  const top = groups[0];
+  if (!top || managers.length < 2) return "";
+  const n = managers.length;
+  const name = (c: string) => `**${escapeMarkdown(c)}**`;
+  if (top.managers.length === n) return `👑 All ${n} went ${name(top.captain)}.`;
+  if (top.managers.length === 1) return `👑 ${n} managers, ${n} different captains.`;
+  const tied = groups.filter((g) => g.managers.length === top.managers.length);
+  if (tied.length > 1) {
+    return `👑 Split vote: ${joinNames(tied.map((g) => name(g.captain)))} got ${top.managers.length} each.`;
+  }
+  return `👑 ${top.managers.length} of ${n} went ${name(top.captain)}.`;
+}
+
+/** Managers who captained someone nobody else did, when there was a popular pick to differ from. */
+function differentialLines(managers: ManagerReveal[]): string[] {
+  const groups = captainGroups(managers);
+  if ((groups[0]?.managers.length ?? 0) < 2) return [];
+  const loners = groups.filter((g) => g.managers.length === 1);
+  if (loners.length === 0) return [];
+  const team = (g: (typeof loners)[number]) => `**${escapeMarkdown(g.managers[0]!.teamName)}**`;
+  if (loners.length === 1) {
+    return [`🎲 Lone differential: ${team(loners[0]!)} went ${escapeMarkdown(loners[0]!.captain)}.`];
+  }
+  return [`🎲 Differentials: ${loners.map((g) => `${team(g)} (${escapeMarkdown(g.captain)})`).join(", ")}`];
+}
+
+/** The most bought and sold players, when at least two managers made the same move. */
+function transferTrends(managers: ManagerReveal[]): string {
+  const most = (pick: (m: ManagerReveal) => string[]) => {
+    const counts = new Map<string, number>();
+    for (const m of managers) for (const p of new Set(pick(m))) counts.set(p, (counts.get(p) ?? 0) + 1);
+    const max = Math.max(0, ...counts.values());
+    if (max < 2) return null;
+    const names = [...counts].filter(([, c]) => c === max).map(([p]) => escapeMarkdown(p));
+    return `${joinNames(names)} (${max})`;
+  };
+  const bought = most((m) => m.transfersIn);
+  const sold = most((m) => m.transfersOut);
+  return [bought && `📥 Most bought: ${bought}`, sold && `📤 Most sold: ${sold}`].filter(Boolean).join(" · ");
 }

@@ -11,10 +11,19 @@ async function get<T>(path: string, { timeoutMs }: { timeoutMs?: number } = {}):
       Accept: "application/json",
     },
   });
-  if (!res.ok) {
-    throw new Error(`FPL ${path} responded ${res.status} ${res.statusText}`);
-  }
+  if (!res.ok) throw new FplHttpError(path, res.status, res.statusText);
   return (await res.json()) as T;
+}
+
+export class FplHttpError extends Error {
+  constructor(
+    readonly path: string,
+    readonly status: number,
+    statusText: string,
+  ) {
+    super(`FPL ${path} responded ${status} ${statusText}`);
+    this.name = "FplHttpError";
+  }
 }
 
 export interface FplEvent {
@@ -130,4 +139,34 @@ export interface EntryHistory {
 
 export function getEntryHistory(entryId: number): Promise<EntryHistory> {
   return get<EntryHistory>(`/entry/${entryId}/history/`);
+}
+
+export interface EntryPicks {
+  active_chip: string | null;
+  picks: { element: number; multiplier: number; is_captain: boolean; is_vice_captain: boolean }[];
+  entry_history: { event: number; event_transfers: number; event_transfers_cost: number };
+}
+
+/** A manager's team for a gameweek. FPL only makes this public once the deadline has passed. */
+export function getEntryPicks(entryId: number, gw: number): Promise<EntryPicks> {
+  return get<EntryPicks>(`/entry/${entryId}/event/${gw}/picks/`);
+}
+
+export interface Transfer {
+  event: number;
+  element_in: number;
+  element_out: number;
+  time: string;
+}
+
+/** Every transfer the manager has made this season, newest first. */
+export function getEntryTransfers(entryId: number): Promise<Transfer[]> {
+  return get<Transfer[]>(`/entry/${entryId}/transfers/`);
+}
+
+/** Short player names (`web_name`) for the given player ids, from bootstrap-static (~2 MB). */
+export async function getPlayerNames(ids: Iterable<number>): Promise<Map<number, string>> {
+  const wanted = new Set(ids);
+  const data = await get<{ elements: { id: number; web_name: string }[] }>("/bootstrap-static/");
+  return new Map(data.elements.filter((e) => wanted.has(e.id)).map((e) => [e.id, e.web_name]));
 }

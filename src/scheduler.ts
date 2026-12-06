@@ -1,13 +1,14 @@
 // Runs on every cron tick: decides whether anything is due and posts it.
 // KV remembers what was already sent so each post happens exactly once.
 
-import { config, type ReminderConfig } from "./config";
+import { config, type ReminderConfig, type RevealConfig } from "./config";
 import { sendMessage, type DiscordMessage } from "./discord";
 import type { Env } from "./env";
 import { loadBlanksAndDoubles } from "./fixtures";
 import { getBootstrap, getEventStatus, type EventStatus, type FplEvent, type FplTeam } from "./fpl";
-import { messageToText, renderReminder, renderResults } from "./messages";
+import { messageToText, renderReminder, renderResults, renderReveal } from "./messages";
 import { fetchGameweekResults } from "./results";
+import { fetchGameweekReveal } from "./reveal";
 
 interface Schedule {
   fetchedAt: number;
@@ -20,6 +21,7 @@ interface Schedule {
 const KEYS = {
   schedule: "schedule",
   lastResultsGw: "results:last-gw",
+  lastRevealGw: "reveal:last-gw",
   reminder: (e: FplEvent, r: ReminderConfig) => `reminder:${e.id}:${r.key}:${e.deadline_time}`,
 };
 
@@ -27,7 +29,12 @@ export async function runTick(env: Env, now = Date.now()): Promise<void> {
   const schedule = await loadSchedule(env, now);
   const errors: unknown[] = [];
 
-  for (const task of [() => postDueReminder(env, schedule, now), () => postResults(env, schedule.events)]) {
+  const tasks = [
+    () => postDueReminder(env, schedule, now),
+    () => postReveal(env, schedule.events, now),
+    () => postResults(env, schedule.events),
+  ];
+  for (const task of tasks) {
     try {
       await task();
     } catch (err) {
@@ -127,6 +134,40 @@ async function postResults(env: Env, events: FplEvent[]): Promise<void> {
   const results = await fetchGameweekResults(env.FPL_LEAGUE_ID, latest);
   await post(env, renderResults(results));
   if (!isDryRun(env)) await env.STATE.put(KEYS.lastResultsGw, String(latest.id));
+}
+
+/**
+ * The gameweek whose deadline reveal should go out now, if any: the latest deadline that passed
+ * at least `delayMinutes` ago, unless it was already posted or passed over `giveUpAfterHours` ago.
+ * The give-up window is also the first-run guard: a fresh deploy never posts an old reveal.
+ */
+export function dueReveal(
+  events: FplEvent[],
+  now: number,
+  lastPostedGw: number | null,
+  reveal: RevealConfig = config.reveal,
+): FplEvent | undefined {
+  if (!reveal.enabled) return undefined;
+  const event = events.findLast((e) => Date.parse(e.deadline_time) + reveal.delayMinutes * 60_000 <= now);
+  if (!event) return undefined;
+  if (now - Date.parse(event.deadline_time) > reveal.giveUpAfterHours * 3_600_000) return undefined;
+  if (lastPostedGw !== null && lastPostedGw >= event.id) return undefined;
+  return event;
+}
+
+export async function postReveal(env: Env, events: FplEvent[], now: number): Promise<void> {
+  // Check the timing before touching KV, so most ticks cost nothing.
+  if (!dueReveal(events, now, null)) return;
+  const lastPosted = await env.STATE.get(KEYS.lastRevealGw);
+  const event = dueReveal(events, now, lastPosted === null ? null : Number(lastPosted));
+  if (!event) return;
+
+  // Null means FPL is still updating after the deadline; a later tick tries again.
+  const reveal = await fetchGameweekReveal(env.FPL_LEAGUE_ID, event);
+  if (!reveal) return;
+
+  await post(env, renderReveal(reveal));
+  if (!isDryRun(env)) await env.STATE.put(KEYS.lastRevealGw, String(event.id));
 }
 
 async function post(env: Env, message: DiscordMessage): Promise<void> {
