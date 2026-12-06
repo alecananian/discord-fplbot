@@ -34,7 +34,7 @@ The bot runs on a 5-minute cron and posts through Discord's REST API, so it need
    npm run secrets
    ```
 
-After the first deploy, merging to `main` deploys automatically ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)). The workflow needs a `CLOUDFLARE_API_TOKEN` repo secret (the "Edit Cloudflare Workers" token template) and a `CLOUDFLARE_ACCOUNT_ID` repo variable.
+After the first deploy, merging to `main` deploys automatically, and pull requests run the typecheck and tests ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)). The workflow needs a `CLOUDFLARE_API_TOKEN` repo secret (the "Edit Cloudflare Workers" token template) and a `CLOUDFLARE_ACCOUNT_ID` repo variable.
 
 ## Testing
 
