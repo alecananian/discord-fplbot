@@ -4,7 +4,8 @@
 import { config, type ReminderConfig } from "./config";
 import { sendMessage, type DiscordMessage } from "./discord";
 import type { Env } from "./env";
-import { getEventStatus, getEvents, type EventStatus, type FplEvent } from "./fpl";
+import { loadBlanksAndDoubles } from "./fixtures";
+import { getBootstrap, getEventStatus, type EventStatus, type FplEvent, type FplTeam } from "./fpl";
 import { messageToText, renderReminder, renderResults } from "./messages";
 import { fetchGameweekResults } from "./results";
 
@@ -12,6 +13,8 @@ interface Schedule {
   fetchedAt: number;
   statusCheckedAt?: number;
   events: FplEvent[];
+  /** Missing from schedules cached before team names were added; those get re-fetched. */
+  teams?: FplTeam[];
 }
 
 const KEYS = {
@@ -24,7 +27,7 @@ export async function runTick(env: Env, now = Date.now()): Promise<void> {
   const schedule = await loadSchedule(env, now);
   const errors: unknown[] = [];
 
-  for (const task of [() => postDueReminder(env, schedule.events, now), () => postResults(env, schedule.events)]) {
+  for (const task of [() => postDueReminder(env, schedule, now), () => postResults(env, schedule.events)]) {
     try {
       await task();
     } catch (err) {
@@ -41,7 +44,7 @@ export async function runTick(env: Env, now = Date.now()): Promise<void> {
  */
 async function loadSchedule(env: Env, now: number): Promise<Schedule> {
   const cached = await env.STATE.get<Schedule>(KEYS.schedule, "json");
-  let refresh = !cached || now - cached.fetchedAt > config.scheduleTtlMs;
+  let refresh = !cached || !cached.teams || now - cached.fetchedAt > config.scheduleTtlMs;
 
   if (cached && !refresh) {
     const awaiting = awaitingResults(cached.events, now);
@@ -55,7 +58,7 @@ async function loadSchedule(env: Env, now: number): Promise<Schedule> {
   }
   if (!refresh) return cached!;
 
-  const schedule: Schedule = { fetchedAt: now, events: await getEvents() };
+  const schedule: Schedule = { fetchedAt: now, ...(await getBootstrap()) };
   if (!isDryRun(env)) await env.STATE.put(KEYS.schedule, JSON.stringify(schedule));
   return schedule;
 }
@@ -95,13 +98,14 @@ export function dueReminder(
   return undefined;
 }
 
-async function postDueReminder(env: Env, events: FplEvent[], now: number): Promise<void> {
-  const due = dueReminder(events, now);
+async function postDueReminder(env: Env, schedule: Schedule, now: number): Promise<void> {
+  const due = dueReminder(schedule.events, now);
   if (!due) return;
   const key = KEYS.reminder(due.event, due.reminder);
   if (await env.STATE.get(key)) return;
 
-  await post(env, renderReminder(due.event, due.reminder, env.DISCORD_ROLE_ID));
+  const blanksAndDoubles = await loadBlanksAndDoubles(due.event, due.reminder, schedule.teams);
+  await post(env, renderReminder(due.event, due.reminder, env.DISCORD_ROLE_ID, { blanksAndDoubles }));
   if (!isDryRun(env)) {
     await env.STATE.put(key, String(now), { expirationTtl: config.sentMarkerTtlSeconds });
   }

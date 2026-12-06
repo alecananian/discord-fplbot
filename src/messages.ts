@@ -2,6 +2,7 @@
 
 import { CHIP_NAMES, config, type ReminderConfig } from "./config";
 import { IS_COMPONENTS_V2, type Component, type DiscordMessage } from "./discord";
+import type { BlanksAndDoubles } from "./fixtures";
 import type { FplEvent } from "./fpl";
 import { rankBy, type GameweekResults } from "./results";
 
@@ -14,15 +15,28 @@ export function renderReminder(
   event: FplEvent,
   reminder: ReminderConfig,
   roleId: string,
-  { ping = true }: { ping?: boolean } = {},
+  { ping = true, blanksAndDoubles }: { ping?: boolean; blanksAndDoubles?: BlanksAndDoubles } = {},
 ): DiscordMessage {
   const unix = Math.floor(Date.parse(event.deadline_time) / 1000);
-  return {
-    content:
-      `<@&${roleId}> ${reminder.emoji} **${event.name}** deadline is in ${reminder.hoursBefore} hours: ` +
+  const lines = [
+    `<@&${roleId}> ${reminder.emoji} **${event.name}** deadline is in ${reminder.hoursBefore} hours: ` +
       `<t:${unix}:F> (<t:${unix}:R>). ${reminder.callToAction}`,
+  ];
+  if (blanksAndDoubles) lines.push(...renderBlanksAndDoubles(blanksAndDoubles));
+  return {
+    content: lines.join("\n"),
     allowed_mentions: { parse: [], roles: ping ? [roleId] : [] },
   };
+}
+
+function renderBlanksAndDoubles({ doubles, blanks }: BlanksAndDoubles): string[] {
+  const c = config.blanksAndDoubles;
+  const line = (emoji: string, label: string, teams: string[], verb: string, hint: string) =>
+    `${emoji} ${label}: ${joinNames(teams.map(escapeMarkdown))} ${verb}.${hint ? ` ${hint}` : ""}`;
+  const lines: string[] = [];
+  if (doubles.length) lines.push(line(c.doubleEmoji, "Double gameweek", doubles, "play twice", c.doubleHint));
+  if (blanks.length) lines.push(line(c.blankEmoji, "Blank gameweek", blanks, "don't play", c.blankHint));
+  return lines;
 }
 
 const MEDALS = ["🥇", "🥈", "🥉"];
