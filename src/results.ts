@@ -1,6 +1,7 @@
 // Gathers everything the end-of-gameweek post needs from the FPL API.
 
 import { getClassicLeague, getEntryHistory, type EntryHistory, type FplEvent } from "./fpl";
+import type { SeasonData } from "./records";
 
 export interface ManagerResult {
   entryId: number;
@@ -24,6 +25,8 @@ export interface GameweekResults {
   /** True when this is the league's first gameweek, so there's no movement to show. */
   isFirstLeagueGw: boolean;
   managers: ManagerResult[];
+  /** Every member's season history, for the streaks and records section. */
+  season?: SeasonData;
 }
 
 export async function fetchGameweekResults(
@@ -50,6 +53,10 @@ export async function fetchGameweekResults(
     globalAverage: event.average_entry_score,
     isFirstLeagueGw: event.id <= league.start_event,
     managers,
+    season: {
+      leagueStart: league.start_event,
+      entries: league.entries.map((e, i) => ({ entryId: e.entry, teamName: e.entry_name, history: histories[i]! })),
+    },
   };
 }
 

@@ -57,6 +57,17 @@ export const config = {
     showViceCaptain: true,
   },
 
+  /** "Streaks and records" section at the end of the results card. Left out when nothing stands out. */
+  records: {
+    enabled: true,
+    /** Streaks (on top, last place, top/lowest scorer) are mentioned from this many weeks up. */
+    minStreak: 2,
+    /** League records and personal bests/worsts need this many earlier league gameweeks to compare against. */
+    minEarlierGameweeks: 3,
+    /** The leader's total weeks in 1st are mentioned once they reach this. */
+    minWeeksOnTop: 5,
+  },
+
   /** How long the cached FPL gameweek schedule is trusted before re-fetching. */
   scheduleTtlMs: 60 * 60 * 1000,
   /** While waiting for a gameweek's final data, how often to poll FPL's small status endpoint. */
